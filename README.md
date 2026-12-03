@@ -1,3 +1,49 @@
+# 🛢️ Oil Agent – Trợ lý AI Phân tích & Dự báo Thị trường Dầu mỏ
+
+## 📌 Giới thiệu & Mục đích ra đời
+
+**Oil Agent** là một hệ thống AI Agent tự động hóa được tạo ra nhằm giải quyết bài toán theo dõi, tổng hợp và phân tích biến động phức tạp của thị trường xăng dầu và chuỗi cung ứng năng lượng.
+
+Thay vì phải thu thập tin tức, biểu đồ giá và báo cáo vĩ mô một cách thủ công từ nhiều nguồn rời rạc, **Oil Agent** giúp:
+* **Tự động hóa thu thập dữ liệu:** Liên tục cập nhật giá dầu thô (WTI, Brent), tồn kho năng lượng và các tin tức địa chính trị ảnh hưởng đến nguồn cung.
+* **Phân tích & Đánh giá tác động:** Tổng hợp thông tin đa chiều, nhận diện xu hướng thị trường và đánh giá mức độ rủi ro biến động giá.
+* **Hỗ trợ ra quyết định nhanh:** Cung cấp các bản tóm tắt trực quan, cảnh báo biến động bất thường và gợi ý kịch bản ứng phó cho hoạt động quản trị chi phí, tồn kho và đầu tư.
+
+## ✨ Tính năng chính
+
+* 🔍 **Theo dõi biến động giá thời gian thực:** Cập nhật liên tục các chỉ số giá dầu chuẩn quốc tế và trong nước.
+* 📰 **Tổng hợp & Tóm tắt tin tức tự động:** Lọc nhiễu thông tin, tóm tắt các sự kiện quan trọng từ OPEC+, báo cáo tồn kho EIA và tin tức kinh tế vĩ mô.
+* 📊 **Phân tích xu hướng & Cảnh báo rủi ro:** Phát hiện sớm các nhịp tăng/giảm bất thường dựa trên dữ liệu lịch sử và tâm lý thị trường.
+* 💬 **Tương tác hỏi – đáp thông minh:** Cho phép người dùng đặt câu hỏi trực tiếp bằng ngôn ngữ tự nhiên về tình hình thị trường, nguyên nhân biến động giá hoặc dự báo ngắn hạn.
+
+## 🛠️ Công nghệ sử dụng
+
+* **Ngôn ngữ lập trình:** Python
+* **AI & LLM Framework:** LangChain / OpenAI API / Agentic Workflow
+* **Xử lý & Phân tích dữ liệu:** Pandas, NumPy
+* **Nguồn dữ liệu:** API tài chính, dữ liệu thị trường hàng hóa & tin tức năng lượng
+
+## ⚙️ Hướng dẫn cài đặt & Sử dụng
+
+```bash
+# 1. Clone repository về máy
+git clone https://github.com/Siren7305/oil-agent.git
+cd oil-agent
+
+# 2. Cài đặt các thư viện cần thiết
+pip install -r requirements.txt
+
+# 3. Cấu hình API Key trong file .env
+cp .env.example .env
+
+# 4. Chạy ứng dụng
+python main.py
+```
+
+## 👤 Tác giả
+
+* **GitHub:** [Siren7305](https://github.com/Siren7305)
+
 # OIL AGENT PRODUCTION 
 ## HƯỚNG DẪN CÀI ĐẶT VÀ SỬ DỤNG
 
