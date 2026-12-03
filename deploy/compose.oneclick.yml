@@ -1,0 +1,180 @@
+name: oil-agent-one-click
+
+x-n8n-environment: &n8n-environment
+  DB_TYPE: postgresdb
+  DB_POSTGRESDB_HOST: n8n-postgres
+  DB_POSTGRESDB_PORT: 5432
+  DB_POSTGRESDB_DATABASE: ${N8N_POSTGRES_DB:-n8n}
+  DB_POSTGRESDB_USER: ${N8N_POSTGRES_USER:-n8n}
+  DB_POSTGRESDB_PASSWORD: ${N8N_DB_PASSWORD:?N8N_DB_PASSWORD is required}
+  N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:?N8N_ENCRYPTION_KEY is required}
+  N8N_USER_MANAGEMENT_JWT_SECRET: ${N8N_USER_MANAGEMENT_JWT_SECRET:?N8N_USER_MANAGEMENT_JWT_SECRET is required}
+  N8N_DIAGNOSTICS_ENABLED: "false"
+  N8N_PERSONALIZATION_ENABLED: "false"
+  N8N_VERSION_NOTIFICATIONS_ENABLED: "false"
+  N8N_TEMPLATES_ENABLED: "false"
+  N8N_SECURE_COOKIE: "false"
+  N8N_LISTEN_ADDRESS: 0.0.0.0
+  N8N_HOST: 127.0.0.1
+  N8N_PORT: 5678
+  N8N_PROTOCOL: http
+  N8N_EDITOR_BASE_URL: http://127.0.0.1:${N8N_HTTP_PORT:-5678}
+  WEBHOOK_URL: http://127.0.0.1:${N8N_HTTP_PORT:-5678}/
+  GENERIC_TIMEZONE: Asia/Ho_Chi_Minh
+  TZ: Asia/Ho_Chi_Minh
+  N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS: "true"
+  N8N_DEFAULT_BINARY_DATA_MODE: filesystem
+
+services:
+  oil-postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${OIL_POSTGRES_DB:-oil_agent}
+      POSTGRES_USER: ${OIL_POSTGRES_USER:-oil_agent}
+      POSTGRES_PASSWORD: ${OIL_DB_PASSWORD:?OIL_DB_PASSWORD is required}
+    volumes:
+      - oil_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 10s
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - oil_private
+
+  n8n-postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${N8N_POSTGRES_DB:-n8n}
+      POSTGRES_USER: ${N8N_POSTGRES_USER:-n8n}
+      POSTGRES_PASSWORD: ${N8N_DB_PASSWORD:?N8N_DB_PASSWORD is required}
+    volumes:
+      - n8n_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 10s
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - oil_private
+
+  n8n:
+    image: ${N8N_IMAGE:-n8nio/n8n:2.27.5}
+    restart: unless-stopped
+    environment: *n8n-environment
+    ports:
+      - "127.0.0.1:${N8N_HTTP_PORT:-5678}:5678"
+    volumes:
+      - n8n_data:/home/node/.n8n
+    depends_on:
+      n8n-postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget --spider -q http://127.0.0.1:5678/healthz/readiness || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 45s
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      oil_private: {}
+      oil_egress: {}
+
+  oil-app:
+    image: ${OIL_APP_IMAGE:-oil-agent:one-click}
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    restart: unless-stopped
+    init: true
+    env_file:
+      - ${OIL_ONECLICK_ENV_FILE:-.env.oneclick}
+    environment:
+      OIL_DATABASE_URL: postgresql+psycopg://${OIL_POSTGRES_USER:-oil_agent}:${OIL_DB_PASSWORD:?OIL_DB_PASSWORD is required}@oil-postgres:5432/${OIL_POSTGRES_DB:-oil_agent}
+      OIL_DATA_DIR: /app/customer-data
+      OIL_BIND_HOST: 127.0.0.1
+      OIL_BASIC_AUTH_USER: ""
+      OIL_BASIC_AUTH_PASSWORD: ""
+      OIL_N8N_REPLAY_WEBHOOK_URL: http://n8n:5678/webhook/oil-agent-replay
+      OIL_N8N_CHAT_WEBHOOK_URL: http://n8n:5678/webhook/oil-agent-gemini
+      OIL_N8N_GEMINI_CHAT_WEBHOOK_URL: http://n8n:5678/webhook/oil-agent-gemini
+      OIL_N8N_OPENAI_CHAT_WEBHOOK_URL: http://n8n:5678/webhook/oil-agent-openai
+      OIL_N8N_GROQ_CHAT_WEBHOOK_URL: http://n8n:5678/webhook/oil-agent-groq
+      OIL_N8N_API_URL: http://n8n:5678/api/v1
+      OIL_GEMINI_CREDENTIAL_ID: REPLACE_GEMINI_CREDENTIAL
+      OIL_OPENAI_CREDENTIAL_ID: REPLACE_OPENAI_CREDENTIAL
+      OIL_GROQ_CREDENTIAL_ID: REPLACE_GROQ_CREDENTIAL
+      OIL_OPENAI_MODEL_NAME: gpt-4.1-mini
+      OIL_GROQ_MODEL_NAME: openai/gpt-oss-120b
+      CUDA_VISIBLE_DEVICES: ""
+      OMP_NUM_THREADS: ${OIL_CPU_THREADS:-2}
+      OPENBLAS_NUM_THREADS: ${OIL_CPU_THREADS:-2}
+      MKL_NUM_THREADS: ${OIL_CPU_THREADS:-2}
+    ports:
+      - "127.0.0.1:${OIL_HTTP_PORT:-8510}:8000"
+    depends_on:
+      oil-postgres:
+        condition: service_healthy
+      n8n:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp:size=512m,mode=1777
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)"]
+      interval: 15s
+      timeout: 5s
+      retries: 8
+      start_period: 75s
+    networks:
+      oil_private:
+        aliases:
+          - oil-app
+      oil_egress: {}
+
+  n8n-bootstrap:
+    profiles: ["tools"]
+    image: ${N8N_IMAGE:-n8nio/n8n:2.27.5}
+    environment:
+      <<: *n8n-environment
+      OIL_INTERNAL_API_TOKEN: ${OIL_INTERNAL_API_TOKEN:?OIL_INTERNAL_API_TOKEN is required}
+      OIL_N8N_WEBHOOK_TOKEN: ${OIL_N8N_WEBHOOK_TOKEN:?OIL_N8N_WEBHOOK_TOKEN is required}
+      OIL_GEMINI_BOOTSTRAP_API_KEY: ${OIL_GEMINI_BOOTSTRAP_API_KEY:-PENDING_UI_CONFIGURATION}
+      OIL_OPENAI_BOOTSTRAP_API_KEY: ${OIL_OPENAI_BOOTSTRAP_API_KEY:-PENDING_UI_CONFIGURATION}
+      OIL_GROQ_BOOTSTRAP_API_KEY: ${OIL_GROQ_BOOTSTRAP_API_KEY:-PENDING_UI_CONFIGURATION}
+    entrypoint: ["node", "/opt/oil-installer/bootstrap.mjs"]
+    volumes:
+      - ../installer/n8n:/opt/oil-installer:ro
+      - ../n8n-workflows:/opt/oil-workflows:ro
+    tmpfs:
+      - /run/oil-installer:uid=1000,gid=1000,mode=0700
+    depends_on:
+      n8n-postgres:
+        condition: service_healthy
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - oil_private
+
+volumes:
+  oil_postgres_data:
+  n8n_postgres_data:
+  n8n_data:
+
+networks:
+  oil_private:
+    internal: true
+  oil_egress:

@@ -1,0 +1,17 @@
+.git
+.gitignore
+.env
+deploy/.env
+**/.env
+**/__pycache__
+**/.pytest_cache
+**/.mypy_cache
+**/.ruff_cache
+**/node_modules
+**/dist
+**/coverage
+**/*.pyc
+**/*.pyo
+backend/tests
+frontend/src/**/*.test.*
+n8n-workflows

@@ -1,0 +1,18 @@
+# Replace __OIL_CADDY_PASSWORD_HASH__ with:
+#   caddy hash-password --plaintext '<random 24+ character password>'
+oil.minhlongtran.com {
+	encode zstd gzip
+
+	basic_auth {
+		oilviewer __OIL_CADDY_PASSWORD_HASH__
+	}
+
+	reverse_proxy 127.0.0.1:8510
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+}

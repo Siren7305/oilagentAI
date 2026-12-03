@@ -1,0 +1,229 @@
+{
+  "name": "Oil Agent | Historical Rolling Replay",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "0a2559a4-1e67-4ee5-a045-c2ab080308bc",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [-820, -120]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "oil-agent-replay",
+        "authentication": "headerAuth",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "97417bdb-2713-4262-806b-88257a5bf928",
+      "name": "Replay Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [-820, 80],
+      "webhookId": "f0dc9699-acde-4cc8-b5e7-ece8eeadbdce",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_OIL_WEBHOOK_AUTH",
+          "name": "Oil Agent Webhook Auth"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const root = $input.first()?.json ?? {};\nconst body = root.body ?? root;\nconst cutoff = String(body.cutoff ?? '2026-06-26');\nconst targetDates = Array.isArray(body.target_dates) && body.target_dates.length\n  ? body.target_dates.map(String)\n  : ['2026-06-29', '2026-06-30', '2026-07-01', '2026-07-02', '2026-07-03'];\nconst isoDate = /^\\d{4}-\\d{2}-\\d{2}$/;\nif (!isoDate.test(cutoff) || targetDates.some((value) => !isoDate.test(value))) {\n  throw new Error('cutoff và target_dates phải có định dạng YYYY-MM-DD.');\n}\nif (targetDates.length !== 5) throw new Error('Replay phải có đúng 5 phiên giao dịch.');\nif (new Set(targetDates).size !== targetDates.length || targetDates.some((value, index) => index > 0 && value <= targetDates[index - 1])) {\n  throw new Error('target_dates phải duy nhất và tăng dần.');\n}\nif (targetDates[0] <= cutoff) throw new Error('Mọi target_date phải sau cutoff.');\nreturn [{ json: { mode: 'replay', cutoff, target_dates: targetDates } }];"
+      },
+      "id": "cc248c0a-ccf7-4b06-9d2a-9b17240486e8",
+      "name": "Normalize Replay Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-580, -20]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://oil-app:8000/internal/v1/forecast",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ mode: 'replay', as_of_date: $json.cutoff, target_date: $json.target_dates[0] }) }}",
+        "options": { "timeout": 180000 }
+      },
+      "id": "b7479844-9155-4696-9999-853d745615d5",
+      "name": "Bootstrap Replay Batch",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-340, -20],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_OIL_INTERNAL_API",
+          "name": "Oil Agent Internal API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const result = $input.first()?.json ?? {};\nif (!result.batch_id || !Array.isArray(result.predictions) || result.predictions.length < 3) {\n  throw new Error('Backend chưa tạo batch replay hoặc chưa lưu đủ dự báo bootstrap.');\n}\nreturn $input.all();"
+      },
+      "id": "8d4dc322-1a3a-4864-8b76-5018fa1142b7",
+      "name": "Confirm Replay Batch",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-100, -20]
+    },
+    {
+      "parameters": {
+        "jsCode": "const config = $('Normalize Replay Request').first().json;\nconst bootstrap = $('Bootstrap Replay Batch').first().json;\nreturn config.target_dates.map((targetDate, index) => ({ json: {\n  batch_id: bootstrap.batch_id,\n  mode: 'replay',\n  as_of_date: index === 0 ? config.cutoff : config.target_dates[index - 1],\n  target_date: targetDate,\n  step: index + 1\n} }));"
+      },
+      "id": "47294cba-75c1-4e30-bfa1-6245607aee02",
+      "name": "Build Five Replay Steps",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [140, -20]
+    },
+    {
+      "parameters": { "batchSize": 1, "options": {} },
+      "id": "a3f47f63-dde3-4114-8ee1-73bcf0788efd",
+      "name": "Loop Over Replay Days",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [380, -20]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://oil-app:8000/internal/v1/forecast",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ batch_id: $json.batch_id, mode: 'replay', as_of_date: $json.as_of_date, target_date: $json.target_date }) }}",
+        "options": { "timeout": 180000 }
+      },
+      "id": "26a76479-8783-445e-8306-63539740635c",
+      "name": "Forecast Before Actual",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [620, 80],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_OIL_INTERNAL_API",
+          "name": "Oil Agent Internal API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const result = $input.first().json;\nif (!Array.isArray(result.predictions) || result.predictions.length < 3) {\n  throw new Error('Backend chưa lưu đủ dự báo của ba mô hình; dừng trước khi nạp actual.');\n}\nreturn $input.all();"
+      },
+      "id": "04f2d4d5-fffb-49be-90de-6aa3fb7f1c3c",
+      "name": "Confirm Predictions Persisted",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [860, 80]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://oil-app:8000/internal/v1/ingest",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ benchmarks: ['brent', 'wti'], start: $('Loop Over Replay Days').item.json.target_date, end: $('Loop Over Replay Days').item.json.target_date }) }}",
+        "options": { "timeout": 60000 }
+      },
+      "id": "8396897f-311b-4f2b-8729-447fa78b43e2",
+      "name": "Ingest Target Actual",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1100, 80],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_OIL_INTERNAL_API",
+          "name": "Oil Agent Internal API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://oil-app:8000/internal/v1/settle",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ batch_id: $('Loop Over Replay Days').item.json.batch_id, target_date: $('Loop Over Replay Days').item.json.target_date, benchmark: 'brent' }) }}",
+        "options": { "timeout": 60000 }
+      },
+      "id": "14bc1a03-dde4-4266-bdea-4dd2ab6764b5",
+      "name": "Settle Forecast With Actual",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1340, 80],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_OIL_INTERNAL_API",
+          "name": "Oil Agent Internal API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const result = $input.first().json;\nif (result.status !== 'settled') {\n  throw new Error('Không có actual hợp lệ cho phiên replay ' + $('Loop Over Replay Days').item.json.target_date);\n}\nreturn $input.all();"
+      },
+      "id": "df5372de-0d34-4798-a24c-ecfa0fab9ed3",
+      "name": "Require Replay Settlement",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1580, 80]
+    },
+    {
+      "parameters": {
+        "jsCode": "const steps = $('Build Five Replay Steps').all();\nreturn [{ json: { status: 'completed', mode: 'replay', batch_id: steps[0].json.batch_id, completed_steps: steps.length } }];"
+      },
+      "id": "5619c9e9-d894-44bd-ad25-9bea3d3dabce",
+      "name": "Replay Complete",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [620, -160]
+    }
+  ],
+  "connections": {
+    "Manual Trigger": { "main": [[{ "node": "Normalize Replay Request", "type": "main", "index": 0 }]] },
+    "Replay Webhook": { "main": [[{ "node": "Normalize Replay Request", "type": "main", "index": 0 }]] },
+    "Normalize Replay Request": { "main": [[{ "node": "Bootstrap Replay Batch", "type": "main", "index": 0 }]] },
+    "Bootstrap Replay Batch": { "main": [[{ "node": "Confirm Replay Batch", "type": "main", "index": 0 }]] },
+    "Confirm Replay Batch": { "main": [[{ "node": "Build Five Replay Steps", "type": "main", "index": 0 }]] },
+    "Build Five Replay Steps": { "main": [[{ "node": "Loop Over Replay Days", "type": "main", "index": 0 }]] },
+    "Loop Over Replay Days": { "main": [[{ "node": "Replay Complete", "type": "main", "index": 0 }], [{ "node": "Forecast Before Actual", "type": "main", "index": 0 }]] },
+    "Forecast Before Actual": { "main": [[{ "node": "Confirm Predictions Persisted", "type": "main", "index": 0 }]] },
+    "Confirm Predictions Persisted": { "main": [[{ "node": "Ingest Target Actual", "type": "main", "index": 0 }]] },
+    "Ingest Target Actual": { "main": [[{ "node": "Settle Forecast With Actual", "type": "main", "index": 0 }]] },
+    "Settle Forecast With Actual": { "main": [[{ "node": "Require Replay Settlement", "type": "main", "index": 0 }]] },
+    "Require Replay Settlement": { "main": [[{ "node": "Loop Over Replay Days", "type": "main", "index": 0 }]] }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Ho_Chi_Minh",
+    "saveManualExecutions": true,
+    "saveExecutionProgress": true
+  },
+  "pinData": {},
+  "tags": []
+}

@@ -1,0 +1,82 @@
+name: oil-agent-customer
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${OIL_POSTGRES_DB:-oil_agent}
+      POSTGRES_USER: ${OIL_POSTGRES_USER:-oil_agent}
+      POSTGRES_PASSWORD: ${OIL_DB_PASSWORD:?Set OIL_DB_PASSWORD in .env.customer}
+    volumes:
+      - oil_customer_postgres:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+    cpus: ${OIL_POSTGRES_CPUS:-1.0}
+    mem_limit: ${OIL_POSTGRES_MEMORY:-1g}
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - oil_customer_private
+
+  app:
+    image: ${OIL_APP_IMAGE:-oil-agent:customer}
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    restart: unless-stopped
+    init: true
+    env_file:
+      - ${OIL_CUSTOMER_ENV_FILE:-.env.customer}
+    environment:
+      OIL_DATABASE_URL: postgresql+psycopg://${OIL_POSTGRES_USER:-oil_agent}:${OIL_DB_PASSWORD:?Set OIL_DB_PASSWORD in .env.customer}@postgres:5432/${OIL_POSTGRES_DB:-oil_agent}
+      OIL_DATA_DIR: /app/customer-data
+      CUDA_VISIBLE_DEVICES: ""
+      OMP_NUM_THREADS: ${OIL_CPU_THREADS:-2}
+      OPENBLAS_NUM_THREADS: ${OIL_CPU_THREADS:-2}
+      MKL_NUM_THREADS: ${OIL_CPU_THREADS:-2}
+    ports:
+      - "${OIL_BIND_HOST:-127.0.0.1}:${OIL_HTTP_PORT:-8510}:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp:size=512m,mode=1777
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+    cpus: ${OIL_APP_CPUS:-2.0}
+    mem_limit: ${OIL_APP_MEMORY:-4g}
+    networks:
+      - oil_customer_private
+      - oil_customer_egress
+
+volumes:
+  oil_customer_postgres:
+    name: oil-agent-customer-postgres
+
+networks:
+  oil_customer_private:
+    name: oil-agent-customer-private
+    internal: true
+  oil_customer_egress:
+    name: oil-agent-customer-egress
+

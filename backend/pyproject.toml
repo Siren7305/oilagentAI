@@ -1,0 +1,39 @@
+[build-system]
+requires = ["setuptools>=69", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "oil-agent-backend"
+version = "0.1.0"
+description = "FastAPI and deterministic ML backend for the Oil Agent dashboard"
+requires-python = ">=3.11"
+dependencies = [
+  "fastapi==0.116.1",
+  "uvicorn[standard]==0.35.0",
+  "sqlalchemy==2.0.43",
+  "alembic==1.16.5",
+  "psycopg[binary]==3.2.9",
+  "pydantic-settings==2.10.1",
+  "httpx==0.28.1",
+  "pandas==2.3.2",
+  "numpy==2.2.6",
+  "scikit-learn==1.7.1",
+  "xlrd==2.0.2",
+  "python-multipart==0.0.20",
+  "openpyxl==3.1.5",
+  "xgboost-cpu==3.0.4",
+  "lightgbm==4.6.0",
+]
+
+[project.optional-dependencies]
+test = [
+  "pytest==8.4.1",
+  "pytest-cov==6.2.1",
+]
+
+[tool.setuptools.packages.find]
+include = ["app*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

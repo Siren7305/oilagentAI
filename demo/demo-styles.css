@@ -1,0 +1,105 @@
+/* Chỉ dành cho bản demo tĩnh: nhãn "bản demo" và thông báo ngắn.
+   Không có gì trong tệp này thuộc giao diện thật của ứng dụng. */
+
+#demo-badge {
+  position: fixed;
+  left: 16px;
+  bottom: 16px;
+  z-index: 90;
+  max-width: min(360px, calc(100vw - 32px));
+  font-family: "Segoe UI", "Noto Sans", Arial, sans-serif;
+}
+
+#demo-badge-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 14px;
+  border: 1px solid #e0c169;
+  border-radius: 999px;
+  background: #fff8e6;
+  color: #6b4e00;
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: -0.1px;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(27, 62, 113, 0.12);
+}
+
+#demo-badge-button:hover {
+  background: #fdf2d4;
+}
+
+#demo-badge .demo-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #d7a100;
+}
+
+#demo-badge-panel {
+  margin-top: 10px;
+  padding: 14px 16px;
+  border: 1px solid #dbe2ec;
+  border-radius: 10px;
+  background: #fff;
+  color: #102044;
+  font-size: 12.5px;
+  line-height: 1.55;
+  box-shadow: 0 14px 40px rgba(27, 62, 113, 0.18);
+}
+
+#demo-badge-panel strong {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 13.5px;
+}
+
+#demo-badge-panel p {
+  margin: 0 0 8px;
+  color: #45526b;
+}
+
+#demo-badge-panel p:last-child {
+  margin-bottom: 0;
+}
+
+#demo-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  z-index: 95;
+  max-width: min(520px, calc(100vw - 32px));
+  padding: 12px 18px;
+  border: 1px solid #c7d2e1;
+  border-radius: 10px;
+  background: #071f55;
+  color: #fff;
+  font-family: "Segoe UI", "Noto Sans", Arial, sans-serif;
+  font-size: 13px;
+  line-height: 1.5;
+  box-shadow: 0 18px 44px rgba(7, 31, 85, 0.28);
+  opacity: 0;
+  transform: translate(-50%, 12px);
+  transition: opacity 0.18s ease, transform 0.18s ease;
+  pointer-events: none;
+}
+
+#demo-toast.visible {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+@media (max-width: 720px) {
+  #demo-badge {
+    left: 12px;
+    bottom: 12px;
+  }
+
+  #demo-badge-button {
+    height: 30px;
+    padding: 0 11px;
+    font-size: 11.5px;
+  }
+}

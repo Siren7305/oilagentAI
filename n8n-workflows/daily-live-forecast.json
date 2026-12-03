@@ -1,0 +1,320 @@
+{
+  "name": "Oil Agent | Daily Live Forecast",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "3743876a-9a97-41fb-a92a-b84c2466b229",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [-820, 40]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            { "field": "cronExpression", "expression": "30 7,19 * * *" }
+          ]
+        }
+      },
+      "id": "126b9830-2daa-4b2e-a3b9-49bef68df48f",
+      "name": "Refresh Check 07:30 and 19:30",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [-820, -120]
+    },
+    {
+      "parameters": {
+        "jsCode": "const state = $getWorkflowStaticData('global');\nconst intervalDays = 5;\nconst intervalMs = intervalDays * 24 * 60 * 60 * 1000;\nconst now = new Date();\nconst nowMs = now.getTime();\nconst rawLastSuccessfulFetch = state.last_successful_fetch_at;\nconst parsedLastSuccessfulFetchMs = Date.parse(String(rawLastSuccessfulFetch ?? ''));\nconst hasLastSuccessfulFetch = Number.isFinite(parsedLastSuccessfulFetchMs);\nconst nextDueMs = hasLastSuccessfulFetch ? parsedLastSuccessfulFetchMs + intervalMs : nowMs;\nconst refreshDue = !hasLastSuccessfulFetch || nowMs >= nextDueMs;\nreturn [{ json: {\n  refresh_due: refreshDue,\n  interval_days: intervalDays,\n  checked_at: now.toISOString(),\n  last_successful_fetch_at: hasLastSuccessfulFetch ? new Date(parsedLastSuccessfulFetchMs).toISOString() : null,\n  next_due_at: new Date(nextDueMs).toISOString(),\n  reason: refreshDue ? (hasLastSuccessfulFetch ? 'five_day_interval_elapsed' : 'first_successful_fetch_not_recorded') : 'five_day_interval_not_elapsed',\n} }];"
+      },
+      "id": "8595db1c-d569-4de1-8e32-570704b29d2d",
+      "name": "Evaluate Five Day Refresh",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-600, -40]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict", "version": 2 },
+          "conditions": [
+            {
+              "id": "c88d328d-e422-460c-9037-9f84bf974a6a",
+              "leftValue": "={{ $json.refresh_due === true }}",
+              "rightValue": true,
+              "operator": { "type": "boolean", "operation": "true", "singleValue": true }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "58e3dc62-52fd-48fa-8370-a027651855c5",
+      "name": "Is Five Day Refresh Due",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [-360, -40]
+    },
+    {
+      "parameters": {
+        "jsCode": "const gate = $input.first()?.json ?? {};\nconst checkedAtMs = Date.parse(String(gate.checked_at ?? ''));\nconst nextDueAtMs = Date.parse(String(gate.next_due_at ?? ''));\nconst remainingMs = Number.isFinite(checkedAtMs) && Number.isFinite(nextDueAtMs) ? Math.max(0, nextDueAtMs - checkedAtMs) : null;\nreturn [{ json: {\n  status: 'skipped_not_due',\n  refresh_due: false,\n  interval_days: Number(gate.interval_days ?? 5),\n  checked_at: gate.checked_at ?? null,\n  last_successful_fetch_at: gate.last_successful_fetch_at ?? null,\n  next_due_at: gate.next_due_at ?? null,\n  remaining_hours: remainingMs === null ? null : Math.ceil(remainingMs / (60 * 60 * 1000)),\n  message: 'Chưa đủ 5 ngày kể từ lần lấy dữ liệu thành công gần nhất; workflow bỏ qua EIA, settlement và huấn luyện/dự báo.',\n} }];"
+      },
+      "id": "130b2a49-e10d-49b9-b9e5-7cdd1aeaa009",
+      "name": "Skip Refresh - Not Due",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-100, 160]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://oil-app:8000/internal/v1/ingest",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ benchmarks: ['brent', 'wti'], start: '2010-01-01', end: $now.toISODate() }) }}",
+        "options": { "timeout": 60000 }
+      },
+      "id": "a2fe2e5b-9a35-4b3f-a25e-86c9f2fd8b37",
+      "name": "Ingest EIA Daily",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-100, -40],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_OIL_INTERNAL_API",
+          "name": "Oil Agent Internal API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict", "version": 2 },
+          "conditions": [
+            {
+              "id": "cc66c056-0ca2-4ecf-9a9f-6af8747bf779",
+              "leftValue": "={{ Number($json.new_rows_by_benchmark?.brent ?? 0) > 0 || Number($json.new_rows_by_benchmark?.wti ?? 0) > 0 }}",
+              "rightValue": true,
+              "operator": { "type": "boolean", "operation": "true", "singleValue": true }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "ece77177-d35b-419c-a2da-2d640149aa79",
+      "name": "Has New Benchmark Data",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [-340, -40]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://oil-app:8000/internal/v1/settle",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ target_date: $('Ingest EIA Daily').item.json.latest_dates.brent, benchmark: 'brent' }) }}",
+        "options": { "timeout": 60000 }
+      },
+      "id": "2f48abae-95b5-490a-8811-74d0d0fc05e8",
+      "name": "Settle Previous Brent Forecast",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-80, -140],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_OIL_INTERNAL_API",
+          "name": "Oil Agent Internal API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://oil-app:8000/internal/v1/settle",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ target_date: $('Ingest EIA Daily').item.json.latest_dates.wti, benchmark: 'wti' }) }}",
+        "options": { "timeout": 60000 }
+      },
+      "id": "5c825444-dac4-4f97-9a21-1b2f735ba2b1",
+      "name": "Settle Previous WTI Forecast",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [160, -140],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_OIL_INTERNAL_API",
+          "name": "Oil Agent Internal API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://oil-app:8000/internal/v1/forecast",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ mode: 'live', benchmark: 'brent', as_of_date: $('Ingest EIA Daily').item.json.latest_dates.brent, horizon: 5 }) }}",
+        "options": { "timeout": 180000 }
+      },
+      "id": "6136426b-350b-4f68-853f-7363bda25c65",
+      "name": "Forecast Brent Next 5 Sessions",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [400, -140],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_OIL_INTERNAL_API",
+          "name": "Oil Agent Internal API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://oil-app:8000/internal/v1/forecast",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ mode: 'live', benchmark: 'wti', as_of_date: $('Ingest EIA Daily').item.json.latest_dates.wti, horizon: 5 }) }}",
+        "options": { "timeout": 180000 }
+      },
+      "id": "1d3d7f35-586a-4ce1-bb91-5b25c731c69d",
+      "name": "Forecast WTI Next 5 Sessions",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [640, -140],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_OIL_INTERNAL_API",
+          "name": "Oil Agent Internal API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://oil-app:8000/internal/v1/news",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ query: 'Brent crude oil', max_records: 10 }) }}",
+        "options": { "timeout": 30000 }
+      },
+      "id": "1752555f-40f4-4337-ad1d-d2e1c924d5c4",
+      "name": "Refresh GDELT Insight Sources",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [880, -140],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_OIL_INTERNAL_API",
+          "name": "Oil Agent Internal API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const result = $input.first()?.json ?? {};\nif (result.error || result.detail) {\n  return [{ json: { status: 'news_unavailable', message: 'Nguồn GDELT tạm thời không khả dụng; forecast vẫn được giữ nguyên và chatbot không được suy đoán nguyên nhân.' } }];\n}\nif (!['ingested', 'no_new_data'].includes(result.status)) {\n  throw new Error('Backend không xác nhận trạng thái lưu nguồn GDELT.');\n}\nreturn $input.all();"
+      },
+      "id": "08620877-dd07-49cf-b0c1-3e762161911e",
+      "name": "Confirm Insights Persisted",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1120, -140]
+    },
+    {
+      "parameters": {
+        "jsCode": "return $input.all();"
+      },
+      "id": "366f5035-2b97-4329-a23e-c3977e5f15c9",
+      "name": "News Refresh Recorded",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1360, -140]
+    },
+    {
+      "parameters": { "jsCode": "const brent = $('Forecast Brent Next 5 Sessions').first().json;\nconst wti = $('Forecast WTI Next 5 Sessions').first().json;\nfor (const [benchmark, forecast] of Object.entries({ brent, wti })) {\n  if (forecast.benchmark !== benchmark || forecast.horizon !== 5 || !Array.isArray(forecast.runs) || forecast.runs.length !== 5) {\n    throw new Error(`Backend chưa lưu đủ 5 phiên dự báo ${benchmark.toUpperCase()}.`);\n  }\n}\nreturn [{ json: { status: 'completed', mode: 'live', forecasts: { brent, wti }, forecast_horizon: 5, insights_status: $('Confirm Insights Persisted').first().json.status } }];" },
+      "id": "a20ef425-150b-4303-864e-ad8e53db4b88",
+      "name": "Live Run Complete",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1600, -140]
+    },
+    {
+      "parameters": { "jsCode": "return [{ json: { status: 'no_new_data', benchmarks: ['brent', 'wti'], message: 'EIA chưa có quan sát Brent hoặc WTI mới; không tạo dự báo trùng.' } }];" },
+      "id": "1d7c94ae-093a-490b-984a-b5d653629c50",
+      "name": "No New Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-80, 100]
+    },
+    {
+      "parameters": {
+        "jsCode": "const result = $input.first()?.json ?? {};\nif (!['completed', 'no_new_data'].includes(String(result.status ?? ''))) {\n  throw new Error('Không ghi mốc 5 ngày vì nhánh lấy dữ liệu chưa kết thúc thành công.');\n}\nconst state = $getWorkflowStaticData('global');\nconst gate = $('Evaluate Five Day Refresh').first().json;\nconst intervalDays = 5;\nconst intervalMs = intervalDays * 24 * 60 * 60 * 1000;\nconst successfulAt = new Date();\nstate.last_successful_fetch_at = successfulAt.toISOString();\nstate.last_successful_fetch_status = String(result.status);\nstate.last_successful_fetch_execution_id = String($execution.id ?? '');\nreturn [{ json: {\n  ...result,\n  refresh_policy: {\n    interval_days: intervalDays,\n    checked_at: gate.checked_at ?? null,\n    previous_successful_fetch_at: gate.last_successful_fetch_at ?? null,\n    last_successful_fetch_at: state.last_successful_fetch_at,\n    next_due_at: new Date(successfulAt.getTime() + intervalMs).toISOString(),\n    execution_id: state.last_successful_fetch_execution_id || null,\n  },\n} }];"
+      },
+      "id": "7e0338fd-2110-481a-9376-e5a304639c4f",
+      "name": "Record Successful Fetch",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1840, -40]
+    }
+  ],
+  "connections": {
+    "Manual Trigger": { "main": [[{ "node": "Evaluate Five Day Refresh", "type": "main", "index": 0 }]] },
+    "Refresh Check 07:30 and 19:30": { "main": [[{ "node": "Evaluate Five Day Refresh", "type": "main", "index": 0 }]] },
+    "Evaluate Five Day Refresh": { "main": [[{ "node": "Is Five Day Refresh Due", "type": "main", "index": 0 }]] },
+    "Is Five Day Refresh Due": { "main": [[{ "node": "Ingest EIA Daily", "type": "main", "index": 0 }], [{ "node": "Skip Refresh - Not Due", "type": "main", "index": 0 }]] },
+    "Ingest EIA Daily": { "main": [[{ "node": "Has New Benchmark Data", "type": "main", "index": 0 }]] },
+    "Has New Benchmark Data": { "main": [[{ "node": "Settle Previous Brent Forecast", "type": "main", "index": 0 }], [{ "node": "No New Data", "type": "main", "index": 0 }]] },
+    "Settle Previous Brent Forecast": { "main": [[{ "node": "Settle Previous WTI Forecast", "type": "main", "index": 0 }]] },
+    "Settle Previous WTI Forecast": { "main": [[{ "node": "Forecast Brent Next 5 Sessions", "type": "main", "index": 0 }]] },
+    "Forecast Brent Next 5 Sessions": { "main": [[{ "node": "Forecast WTI Next 5 Sessions", "type": "main", "index": 0 }]] },
+    "Forecast WTI Next 5 Sessions": { "main": [[{ "node": "Refresh GDELT Insight Sources", "type": "main", "index": 0 }]] },
+    "Refresh GDELT Insight Sources": { "main": [[{ "node": "Confirm Insights Persisted", "type": "main", "index": 0 }]] },
+    "Confirm Insights Persisted": { "main": [[{ "node": "News Refresh Recorded", "type": "main", "index": 0 }]] },
+    "News Refresh Recorded": { "main": [[{ "node": "Live Run Complete", "type": "main", "index": 0 }]] },
+    "Live Run Complete": { "main": [[{ "node": "Record Successful Fetch", "type": "main", "index": 0 }]] },
+    "No New Data": { "main": [[{ "node": "Record Successful Fetch", "type": "main", "index": 0 }]] }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Ho_Chi_Minh",
+    "saveManualExecutions": true,
+    "saveExecutionProgress": true
+  },
+  "pinData": {},
+  "tags": []
+}
